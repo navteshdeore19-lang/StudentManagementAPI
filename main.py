@@ -10,6 +10,7 @@ import os
 from dotenv import load_dotenv
 from database import engine, Base, SessionLocal
 import models
+from contextlib import asynccontextmanager
 
 load_dotenv()
 
@@ -19,9 +20,13 @@ if not SECRET_KEY:
     raise RuntimeError(
         "SECRET_KEY is not set. Please configure it in your .env file."
     )
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_initial_admin()
+    yield
 
-# Create FastAPI application
-app = FastAPI()
+
+app = FastAPI(lifespan=lifespan)
 
 password_hash = PasswordHash.recommended()
 
@@ -51,6 +56,57 @@ def create_access_token(data: dict):
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
+
+
+# Create the initial production admin account
+def create_initial_admin():
+
+    admin_email = os.getenv("ADMIN_EMAIL")
+    admin_password = os.getenv("ADMIN_PASSWORD")
+
+    # Skip bootstrap when admin credentials are not configured
+    # (for example, during automated tests).
+    if not admin_email and not admin_password:
+        return
+
+    if not admin_email or not admin_password:
+        raise RuntimeError(
+            "Both ADMIN_EMAIL and ADMIN_PASSWORD must be configured."
+        )
+
+    if len(admin_password) < 16:
+        raise RuntimeError(
+            "ADMIN_PASSWORD must contain at least 16 characters."
+        )
+
+    db = SessionLocal()
+
+    try:
+        existing_admin = db.query(models.User).filter(
+            models.User.email == admin_email
+        ).first()
+
+        if existing_admin:
+            existing_admin.role = "admin"
+            db.commit()
+            return
+
+        new_admin = models.User(
+            email=admin_email,
+            hashed_password=password_hash.hash(admin_password),
+            role="admin"
+        )
+
+        db.add(new_admin)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    finally:
+        db.close()
+
 
 
 # Database connection function
