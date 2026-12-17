@@ -15,6 +15,9 @@ jobs:
     name: Run Automated Tests
     runs-on: ubuntu-latest
 
+    env:
+      SECRET_KEY: "ci-only-test-secret-not-for-production"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
